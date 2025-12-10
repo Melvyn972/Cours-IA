@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Démo MNIST ONNX</title>
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
+  <style>
+    body { font-family: sans-serif; max-width: 600px; margin: 20px auto; }
+    #preview { border: 1px solid #ccc; width: 140px; height: 140px; }
+  </style>
+</head>
+<body>
+  <h1>Reconnaissance de chiffre (ONNX)</h1>
+
+  <p>Chargez une image 28x28 (niveaux de gris) ou dessinez :</p>
+  <input type="file" id="fileInput" accept="image/*" />
+  <br><br>
+  <canvas id="preview" width="140" height="140"></canvas>
+  <button id="clearBtn">Vider le canvas</button>
+  <p id="status">Statut : en attente…</p>
+  <label><input type="checkbox" id="invertToggle" checked /> Inverser (fond noir, trait blanc)</label>
+  <button id="predictBtn">Prédire</button>
+  <p id="result"></p>
+
+  <script>
+    const MODEL_URL = './neural_net.onnx';
+    let session;
+    const statusEl = document.getElementById('status');
+    const resultEl = document.getElementById('result');
+    const canvas = document.getElementById('preview');
+    const ctx = canvas.getContext('2d');
+    const invertToggle = document.getElementById('invertToggle');
+    const clearBtn = document.getElementById('clearBtn');
+
+    const log = (...args) => {
+      console.log('[LOG]', ...args);
+    };
+    const logError = (...args) => {
+      console.error('[ERROR]', ...args);
+    };
+
+    (async () => {
+      try {
+        statusEl.textContent = 'Chargement du modèle...';
+        log('Début chargement modèle', MODEL_URL);
+        session = await ort.InferenceSession.create(MODEL_URL, {
+          executionProviders: ['wasm'],
+        });
+        log('Modèle chargé', { inputs: session.inputNames, outputs: session.outputNames });
+        statusEl.textContent = 'Modèle prêt.';
+      } catch (err) {
+        statusEl.textContent = 'Erreur chargement modèle';
+        logError('Echec chargement modèle', err);
+        return;
+      }
+
+      const clearCanvas = () => {
+        ctx.fillStyle = 'black';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.beginPath();
+      };
+      clearCanvas();
+
+      ctx.strokeStyle = 'white'; ctx.lineWidth = 12; ctx.lineCap = 'round';
+      let drawing = false;
+      canvas.onmousedown = () => { drawing = true; log('Start drawing'); };
+      canvas.onmouseup = () => { drawing = false; ctx.beginPath(); log('Stop drawing'); };
+      canvas.onmousemove = (e) => {
+        if (!drawing) return;
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+      };
+      canvas.onmouseleave = () => { drawing = false; ctx.beginPath(); log('Leave canvas'); };
+
+      clearBtn.addEventListener('click', () => {
+        clearCanvas();
+        resultEl.textContent = '';
+        statusEl.textContent = 'Canvas vidé.';
+        log('Canvas cleared');
+      });
+    })();
+
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      log('Fichier choisi', file.name, file.type, file.size);
+      const img = new Image();
+      img.onload = () => {
+        ctx.fillStyle = 'black'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const tmp = document.createElement('canvas');
+        tmp.width = 28; tmp.height = 28;
+        const tctx = tmp.getContext('2d');
+        tctx.drawImage(img, 0, 0, 28, 28);
+        ctx.drawImage(tmp, 0, 0, canvas.width, canvas.height);
+        log('Image chargée et redimensionnée vers 28x28 puis upscalée');
+      };
+      img.src = URL.createObjectURL(file);
+    });
+
+    document.getElementById('predictBtn').addEventListener('click', async () => {
+      if (!session) {
+        logError('Session non prête');
+        return;
+      }
+      statusEl.textContent = 'Préparation de l’entrée...';
+      const original = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      log('Pixels canvas 140x140', {
+        size: original.data.length,
+        sample: Array.from(original.data.slice(0, 24)),
+        stats: pixelStats(original.data),
+      });
+      log('Préprocessing: downscale canvas -> 28x28');
+      const tmp = document.createElement('canvas');
+      tmp.width = 28; tmp.height = 28;
+      const tctx = tmp.getContext('2d');
+      tctx.drawImage(canvas, 0, 0, 28, 28);
+      const { data } = tctx.getImageData(0, 0, 28, 28);
+      log('Pixels 28x28 RGBA', {
+        size: data.length,
+        sample: Array.from(data.slice(0, 24)),
+        stats: pixelStats(data),
+      });
+
+      const input = new Float32Array(1 * 1 * 28 * 28);
+      for (let i = 0; i < 28 * 28; i++) {
+        const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
+        const gray = (r + g + b) / (3 * 255);
+        const v = invertToggle.checked ? 1 - gray : gray;
+        input[i] = (v - 0.1307) / 0.3081;
+      }
+      log('Tensor prêt', {
+        shape: [1, 1, 28, 28],
+        sample: Array.from(input.slice(0, 16)),
+        stats: tensorStats(input),
+        invert: invertToggle.checked,
+      });
+
+      try {
+        statusEl.textContent = 'Inférence...';
+        const tensor = new ort.Tensor('float32', input, [1, 1, 28, 28]);
+        const feeds = { input: tensor };
+        log('Feeds', feeds);
+        const outputs = await session.run(feeds);
+        const logits = outputs.logits.data;
+        log('Logits bruts', logits);
+        const probs = softmax(logits);
+        const pred = argmax(probs);
+        log('Softmax', probs, 'Prediction', pred);
+        resultEl.textContent = `Chiffre prédit : ${pred} (p=${probs[pred].toFixed(3)})`;
+        statusEl.textContent = 'Terminé.';
+      } catch (err) {
+        statusEl.textContent = 'Erreur inférence';
+        logError('Echec inférence', err);
+      }
+    });
+
+    function softmax(arr) {
+      const max = Math.max(...arr);
+      const exps = arr.map(v => Math.exp(v - max));
+      const sum = exps.reduce((a, b) => a + b, 0);
+      return exps.map(v => v / sum);
+    }
+    function argmax(arr) {
+      return arr.reduce((bestIdx, v, i, a) => v > a[bestIdx] ? i : bestIdx, 0);
+    }
+    function pixelStats(data) {
+      let min = 255, max = 0, sum = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const v = (data[i] + data[i + 1] + data[i + 2]) / 3;
+        min = Math.min(min, v);
+        max = Math.max(max, v);
+        sum += v;
+      }
+      const count = data.length / 4;
+      return { min, max, mean: sum / count };
+    }
+    function tensorStats(arr) {
+      let min = Infinity, max = -Infinity, sum = 0;
+      for (let i = 0; i < arr.length; i++) {
+        const v = arr[i];
+        if (v < min) min = v;
+        if (v > max) max = v;
+        sum += v;
+      }
+      return { min, max, mean: sum / arr.length };
+    }
+  </script>
+</body>
+</html>
