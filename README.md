@@ -32,9 +32,3 @@ Interface web pour un modèle PyTorch exporté en ONNX et servi dans le navigate
 **Matrice de confusion :**
 
 ![Matrice de confusion](Images/Matrice%20de%20confusion.png)
-
-### Déploiement GitHub Pages
-- Pousser `index.html`, `vehicle_classifier.onnx` et `Images/` sur `main` ou `gh-pages`.
-- Activer Pages dans Settings → Pages, source sur la branche choisie, dossier racine `/`.
-- Tester l’URL publique en chargeant une image locale pour valider l’inférence.
-
