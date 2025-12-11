@@ -2,193 +2,541 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <title>Démo MNIST ONNX</title>
-  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
+  <title>Démo classification de véhicules</title>
   <style>
-    body { font-family: sans-serif; max-width: 600px; margin: 20px auto; }
-    #preview { border: 1px solid #ccc; width: 140px; height: 140px; }
+    :root {
+      --bg: #0f172a;
+      --card: #111827;
+      --text: #e5e7eb;
+      --accent: #22c55e;
+      --muted: #9ca3af;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Inter", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      padding: 32px 12px 64px;
+    }
+    .container {
+      width: min(1100px, 100%);
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 24px;
+    }
+    @media (max-width: 960px) {
+      .container { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid #1f2937;
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+    }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    p.lead { margin: 0 0 16px; color: var(--muted); }
+    .drop {
+      border: 1px dashed #374151;
+      border-radius: 12px;
+      padding: 28px;
+      text-align: center;
+      background: #0b1220;
+      transition: 0.2s ease;
+    }
+    .drop.dragover { border-color: var(--accent); background: #0f172a; }
+    .drop input { display: none; }
+    .btn {
+      display: inline-block;
+      margin-top: 12px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: none;
+      cursor: pointer;
+      background: var(--accent);
+      color: #0b1220;
+      font-weight: 600;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(34,197,94,0.25); }
+    .preview-wrap {
+      margin-top: 16px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 12px;
+    }
+    .preview {
+      position: relative;
+      background: #0b1220;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      overflow: hidden;
+      min-height: 160px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .preview img { width: 100%; height: 100%; object-fit: cover; }
+    .pill {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid rgba(255,255,255,0.08);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: var(--text);
+      backdrop-filter: blur(6px);
+    }
+    .result-card h3 { margin: 0 0 6px; }
+    .result-card .muted { color: var(--muted); margin: 0 0 8px; font-size: 14px; }
+    .score-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+    .score-item {
+      background: #0b1220;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
+    }
+    .bar {
+      flex: 1;
+      height: 8px;
+      margin-left: 12px;
+      background: #111827;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar span {
+      display: block;
+      height: 100%;
+      background: var(--accent);
+      width: 0;
+      transition: width 0.25s ease;
+    }
+    .status { color: var(--muted); margin-top: 12px; font-size: 14px; }
+    .grid-two { display: grid; grid-template-columns: repeat(2,1fr); gap: 12px; }
+    @media (max-width: 520px) { .grid-two { grid-template-columns: 1fr; } }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .badge {
+      display: inline-block;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: #1f2937;
+      color: var(--text);
+      font-size: 12px;
+      border: 1px solid #27303f;
+      margin-right: 6px;
+    }
+    footer { margin-top: 12px; color: var(--muted); font-size: 12px; text-align: center; }
+    .section-title { margin: 0 0 6px; font-size: 20px; }
+    .section-sub { margin: 0; color: var(--muted); font-size: 14px; }
+    .code-block {
+      background: #0b1220;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      padding: 12px;
+      font-family: "JetBrains Mono", "Fira Code", monospace;
+      font-size: 13px;
+      overflow-x: auto;
+      margin-top: 10px;
+      line-height: 1.5;
+    }
+    .highlight-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .pill-strong {
+      display: inline-block;
+      padding: 4px 10px;
+      background: #1f2937;
+      border-radius: 999px;
+      border: 1px solid #27303f;
+      font-size: 12px;
+      color: var(--text);
+      margin-right: 6px;
+    }
+    .img-card img {
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid #1f2937;
+      background: #0b1220;
+    }
+    .list-clean { padding-left: 18px; color: var(--muted); margin: 8px 0 0; }
   </style>
 </head>
 <body>
-  <h1>Reconnaissance de chiffre (ONNX)</h1>
+  <div class="container">
+    <div class="card">
+      <h1>Classification de voitures</h1>
+      <p class="lead">Chargez une image (jpg/png) pour obtenir la classe prédite par le modèle ONNX exporté (<code>vehicle_classifier.onnx</code>).</p>
 
-  <p>Chargez une image 28x28 (niveaux de gris) ou dessinez :</p>
-  <input type="file" id="fileInput" accept="image/*" />
-  <br><br>
-  <canvas id="preview" width="140" height="140"></canvas>
-  <button id="clearBtn">Vider le canvas</button>
-  <p id="status">Statut : en attente…</p>
-  <label><input type="checkbox" id="invertToggle" checked /> Inverser (fond noir, trait blanc)</label>
-  <button id="predictBtn">Prédire</button>
-  <p id="result"></p>
+      <div class="drop" id="drop">
+        <p><strong>Glissez-déposez</strong> une image ici ou</p>
+        <button class="btn" id="browseBtn">Choisir un fichier</button>
+        <input type="file" id="fileInput" accept="image/*" />
+        <p class="hint">Le modèle ONNX est chargé côté client via onnxruntime-web.</p>
+      </div>
 
+      <div class="preview-wrap" id="previewWrap">
+        <div class="preview" id="previewBox">
+          <span class="pill">Aperçu</span>
+          <span style="color: var(--muted);">Aucune image</span>
+        </div>
+      </div>
+
+      <p class="status" id="status">Statut : en attente…</p>
+    </div>
+
+    <div class="card result-card">
+      <h3>Prédictions</h3>
+      <p class="muted">Top-3 scores prédits par <code>vehicle_classifier.onnx</code>.</p>
+      <ul class="score-list" id="scoreList">
+        <li class="score-item"><span>—</span><div class="bar"><span style="width:0%"></span></div><span>0.00</span></li>
+        <li class="score-item"><span>—</span><div class="bar"><span style="width:0%"></span></div><span>0.00</span></li>
+        <li class="score-item"><span>—</span><div class="bar"><span style="width:0%"></span></div><span>0.00</span></li>
+      </ul>
+      <div class="hint" style="margin-top:10px;">
+        L’inférence s’exécute localement dans le navigateur (providers WebGPU/wasm). Assurez-vous que <code>vehicle_classifier.onnx</code> est servi à la racine.
+      </div>
+    </div>
+  </div>
+
+  <div class="container" style="grid-template-columns: 1fr; margin-top: 16px;">
+    <div class="card">
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+        <span class="pill-strong">GitHub Pages</span>
+        <span class="pill-strong">PyTorch → ONNX</span>
+        <span class="pill-strong">TensorBoard</span>
+      </div>
+      <h2 class="section-title">Guide rapide du projet</h2>
+      <p class="section-sub">Extraits du notebook <code>temp.ipynb</code> pour documenter l’entrainement et le déploiement.</p>
+
+      <div class="highlight-grid">
+        <div class="card" style="padding:14px;">
+          <h3 class="section-title">CNN + Dropout</h3>
+          <p class="section-sub">Blocs convolutionnels réguliers et tête dense avec régularisation.</p>
+          <pre class="code-block">class SmallCNN(nn.Module):
+    def __init__(self, num_classes):
+        super().__init__()
+        self.conv1 = nn.Sequential(
+            nn.Conv2d(3, 32, 3, padding=1),
+            nn.BatchNorm2d(32),
+            nn.ReLU(inplace=True),
+            nn.MaxPool2d(2),
+            nn.Dropout(0.1)
+        )
+        ...
+        self.head = nn.Sequential(
+            nn.Flatten(),
+            nn.Linear(256 * 14 * 14, 512),
+            nn.ReLU(inplace=True),
+            nn.Dropout(0.3),
+            nn.Linear(512, num_classes)
+        )</pre>
+        </div>
+
+        <div class="card" style="padding:14px;">
+          <h3 class="section-title">Transfert learning</h3>
+          <p class="section-sub">AlexNet pré-entraîné ImageNet avec couche finale remplacée.</p>
+          <pre class="code-block">weights = AlexNet_Weights.IMAGENET1K_V1
+base = alexnet(weights=weights)
+for p in base.parameters():
+    p.requires_grad = False
+base.classifier[6] = nn.Linear(
+    base.classifier[6].in_features,
+    num_classes
+)
+model = base.to(device)</pre>
+        </div>
+
+        <div class="card" style="padding:14px;">
+          <h3 class="section-title">Normalisation & augmentations</h3>
+          <p class="section-sub">Ajustements léger pour limiter l’overfit.</p>
+          <pre class="code-block">imagenet_mean = [0.485, 0.456, 0.406]
+imagenet_std  = [0.229, 0.224, 0.225]
+
+train_tfms = transforms.Compose([
+    transforms.Resize((224, 224)),
+    transforms.RandomHorizontalFlip(0.5),
+    transforms.RandomApply([transforms.ColorJitter(
+        0.2, 0.2, 0.2, 0.05)], p=0.5),
+    transforms.RandomRotation(8),
+    transforms.ToTensor(),
+    transforms.Normalize(imagenet_mean, imagenet_std),
+])</pre>
+        </div>
+
+        <div class="card" style="padding:14px;">
+          <h3 class="section-title">Custom dataset</h3>
+          <p class="section-sub">Dataset HuggingFace adapté en PyTorch.</p>
+          <pre class="code-block">class VehicleDataset(Dataset):
+    def __init__(self, hf_samples, transform=None, class_names=None):
+        self.samples = hf_samples
+        self.transform = transform
+        self.class_names = class_names or []
+    def __getitem__(self, idx):
+        sample = self.samples[idx]
+        img = sample["image"]
+        label = sample["label"]
+        label_name = self.class_names[label]
+        if self.transform:
+            img = self.transform(img)
+        return img, label, label_name</pre>
+        </div>
+
+        <div class="card" style="padding:14px;">
+          <h3 class="section-title">TensorBoard</h3>
+          <p class="section-sub">Suivi des pertes, accuracy et poids.</p>
+          <pre class="code-block">writer = SummaryWriter("runs/vehicle_classif")
+
+def train_one_epoch(epoch):
+    ...
+    writer.add_scalar("Loss/train", epoch_loss, epoch)
+    writer.add_scalar("Acc/train",  epoch_acc,  epoch)
+
+def validate(epoch):
+    ...
+    writer.add_histogram(name, param, epoch)</pre>
+          <p class="section-sub">Lancer: <code>tensorboard --logdir=runs --port 6006</code></p>
+        </div>
+
+        <div class="card" style="padding:14px;">
+          <h3 class="section-title">Export ONNX</h3>
+          <p class="section-sub">Export pour l’inférence web (onnxruntime-web).</p>
+          <pre class="code-block">dummy = torch.randn(1, 3, 224, 224, device=device)
+torch.onnx.export(
+    model,
+    dummy,
+    "vehicle_classifier.onnx",
+    input_names=["input"],
+    output_names=["logits"],
+    dynamic_axes={"input": {0: "batch"}, "logits": {0: "batch"}},
+    opset_version=18,
+)</pre>
+        </div>
+      </div>
+
+      <div class="highlight-grid" style="margin-top:16px;">
+        <div class="card img-card" style="padding:12px;">
+          <h3 class="section-title">TensorBoard scalaires</h3>
+          <img src="Images/TensorBoard.png" alt="Courbes TensorBoard" />
+        </div>
+        <div class="card img-card" style="padding:12px;">
+          <h3 class="section-title">Matrice de confusion</h3>
+          <img src="Images/Matrice de confusion.png" alt="Matrice de confusion" />
+        </div>
+        <div class="card img-card" style="padding:12px;">
+          <h3 class="section-title">Sans transfert</h3>
+          <img src="Images/Sans Transfert.png" alt="Courbes sans transfert" />
+        </div>
+        <div class="card img-card" style="padding:12px;">
+          <h3 class="section-title">Avec transfert</h3>
+          <img src="Images/Avec Tranfert.png" alt="Courbes avec transfert" />
+        </div>
+        <div class="card" style="padding:14px;">
+          <h3 class="section-title">Temps d’entraînement</h3>
+          <p class="section-sub">Sans transfert : 98 minutes<br>Avec transfert : 12 minutes</p>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <footer></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/ort.webgpu.min.js"></script>
   <script>
-    const MODEL_URL = './neural_net.onnx';
-    let session;
+    const drop = document.getElementById('drop');
+    const fileInput = document.getElementById('fileInput');
+    const browseBtn = document.getElementById('browseBtn');
+    const previewBox = document.getElementById('previewBox');
     const statusEl = document.getElementById('status');
-    const resultEl = document.getElementById('result');
-    const canvas = document.getElementById('preview');
-    const ctx = canvas.getContext('2d');
-    const invertToggle = document.getElementById('invertToggle');
-    const clearBtn = document.getElementById('clearBtn');
+    const scoreList = document.getElementById('scoreList');
 
-    const log = (...args) => {
-      console.log('[LOG]', ...args);
+    let session = null;
+    let classNames = null;
+    const DEFAULT_CLASSES = [
+      "Ambulance","Barge","Bicycle","Boat","Bus","Car","Cart","Helicopter",
+      "Limousine","Motorcycle","Segway","Snowmobile","Tank","Taxi","Truck","Van"
+    ];
+    const CATEGORY_MAP = {
+      "Ambulance": "véhicule de secours",
+      "Barge": "bateau/barge",
+      "Bicycle": "vélo",
+      "Boat": "bateau",
+      "Bus": "bus",
+      "Car": "voiture",
+      "Cart": "chariot",
+      "Helicopter": "hélicoptère",
+      "Limousine": "voiture",
+      "Motorcycle": "moto",
+      "Segway": "segway",
+      "Snowmobile": "motoneige",
+      "Tank": "char",
+      "Taxi": "voiture/taxi",
+      "Truck": "camion",
+      "Van": "van"
     };
-    const logError = (...args) => {
-      console.error('[ERROR]', ...args);
-    };
+    const IMAGE_SIZE = 224;
+    const MEAN = [0.485, 0.456, 0.406];
+    const STD  = [0.229, 0.224, 0.225];
 
-    (async () => {
+    function resetScores() {
+      scoreList.innerHTML = '';
+      for (let i = 0; i < 3; i++) {
+        const li = document.createElement('li');
+        li.className = 'score-item';
+        li.innerHTML = '<span>—</span><div class=\"bar\"><span style=\"width:0%\"></span></div><span>0.00</span>';
+        scoreList.appendChild(li);
+      }
+    }
+
+    function renderPreview(src) {
+      previewBox.innerHTML = '';
+      const img = document.createElement('img');
+      img.src = src;
+      previewBox.appendChild(img);
+      const pill = document.createElement('span');
+      pill.className = 'pill';
+      pill.textContent = 'Image chargée';
+      previewBox.appendChild(pill);
+    }
+
+    function renderScores(scores) {
+      scoreList.innerHTML = '';
+      scores.slice(0,3).forEach(({label, prob, category}) => {
+        const li = document.createElement('li');
+        li.className = 'score-item';
+        const bar = document.createElement('div');
+        bar.className = 'bar';
+        const fill = document.createElement('span');
+        fill.style.width = `${Math.round(prob*100)}%`;
+        bar.appendChild(fill);
+        const title = document.createElement('span');
+        title.innerHTML = `${label}<br><span style="color: var(--muted); font-size:12px;">${category || ''}</span>`;
+        li.appendChild(title);
+        li.appendChild(bar);
+        const v = document.createElement('span');
+        v.textContent = prob.toFixed(3);
+        li.appendChild(v);
+        scoreList.appendChild(li);
+      });
+    }
+
+    async function initSession() {
+      if (session) return session;
+      statusEl.textContent = 'Chargement du modèle ONNX...';
+      const providers = ['webgpu', 'wasm'];
+      session = await ort.InferenceSession.create('vehicle_classifier.onnx', {
+        executionProviders: providers
+      });
       try {
-        statusEl.textContent = 'Chargement du modèle...';
-        log('Début chargement modèle', MODEL_URL);
-        session = await ort.InferenceSession.create(MODEL_URL, {
-          executionProviders: ['wasm'],
-        });
-        log('Modèle chargé', { inputs: session.inputNames, outputs: session.outputNames });
-        statusEl.textContent = 'Modèle prêt.';
-      } catch (err) {
-        statusEl.textContent = 'Erreur chargement modèle';
-        logError('Echec chargement modèle', err);
-        return;
+        const md = await session.metadata;
+        if (md?.customMetadataMap?.classes) {
+          classNames = md.customMetadataMap.classes.split(',');
+        }
+      } catch (e) {
+        console.warn('Metadata indisponible, utilisation de labels génériques.', e);
       }
-
-      const clearCanvas = () => {
-        ctx.fillStyle = 'black';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.beginPath();
-      };
-      clearCanvas();
-
-      ctx.strokeStyle = 'white'; ctx.lineWidth = 12; ctx.lineCap = 'round';
-      let drawing = false;
-      canvas.onmousedown = () => { drawing = true; log('Start drawing'); };
-      canvas.onmouseup = () => { drawing = false; ctx.beginPath(); log('Stop drawing'); };
-      canvas.onmousemove = (e) => {
-        if (!drawing) return;
-        const rect = canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-        ctx.lineTo(x, y);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-      };
-      canvas.onmouseleave = () => { drawing = false; ctx.beginPath(); log('Leave canvas'); };
-
-      clearBtn.addEventListener('click', () => {
-        clearCanvas();
-        resultEl.textContent = '';
-        statusEl.textContent = 'Canvas vidé.';
-        log('Canvas cleared');
-      });
-    })();
-
-    document.getElementById('fileInput').addEventListener('change', (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      log('Fichier choisi', file.name, file.type, file.size);
-      const img = new Image();
-      img.onload = () => {
-        ctx.fillStyle = 'black'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-        const tmp = document.createElement('canvas');
-        tmp.width = 28; tmp.height = 28;
-        const tctx = tmp.getContext('2d');
-        tctx.drawImage(img, 0, 0, 28, 28);
-        ctx.drawImage(tmp, 0, 0, canvas.width, canvas.height);
-        log('Image chargée et redimensionnée vers 28x28 puis upscalée');
-      };
-      img.src = URL.createObjectURL(file);
-    });
-
-    document.getElementById('predictBtn').addEventListener('click', async () => {
-      if (!session) {
-        logError('Session non prête');
-        return;
+      if (!classNames || !classNames.length) {
+        classNames = DEFAULT_CLASSES;
       }
-      statusEl.textContent = 'Préparation de l’entrée...';
-      const original = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      log('Pixels canvas 140x140', {
-        size: original.data.length,
-        sample: Array.from(original.data.slice(0, 24)),
-        stats: pixelStats(original.data),
-      });
-      log('Préprocessing: downscale canvas -> 28x28');
-      const tmp = document.createElement('canvas');
-      tmp.width = 28; tmp.height = 28;
-      const tctx = tmp.getContext('2d');
-      tctx.drawImage(canvas, 0, 0, 28, 28);
-      const { data } = tctx.getImageData(0, 0, 28, 28);
-      log('Pixels 28x28 RGBA', {
-        size: data.length,
-        sample: Array.from(data.slice(0, 24)),
-        stats: pixelStats(data),
-      });
+      statusEl.textContent = 'Modèle chargé.';
+      return session;
+    }
 
-      const input = new Float32Array(1 * 1 * 28 * 28);
-      for (let i = 0; i < 28 * 28; i++) {
-        const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
-        const gray = (r + g + b) / (3 * 255);
-        const v = invertToggle.checked ? 1 - gray : gray;
-        input[i] = (v - 0.1307) / 0.3081;
+    function preprocess(imageBitmap) {
+      const canvas = document.createElement('canvas');
+      canvas.width = IMAGE_SIZE;
+      canvas.height = IMAGE_SIZE;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(imageBitmap, 0, 0, IMAGE_SIZE, IMAGE_SIZE);
+      const { data } = ctx.getImageData(0, 0, IMAGE_SIZE, IMAGE_SIZE);
+      const floatData = new Float32Array(3 * IMAGE_SIZE * IMAGE_SIZE);
+      for (let y = 0; y < IMAGE_SIZE; y++) {
+        for (let x = 0; x < IMAGE_SIZE; x++) {
+          const idx = (y * IMAGE_SIZE + x) * 4;
+          const r = data[idx] / 255;
+          const g = data[idx + 1] / 255;
+          const b = data[idx + 2] / 255;
+          const outIdx = y * IMAGE_SIZE + x;
+          floatData[outIdx] = (r - MEAN[0]) / STD[0];
+          floatData[IMAGE_SIZE * IMAGE_SIZE + outIdx] = (g - MEAN[1]) / STD[1];
+          floatData[2 * IMAGE_SIZE * IMAGE_SIZE + outIdx] = (b - MEAN[2]) / STD[2];
+        }
       }
-      log('Tensor prêt', {
-        shape: [1, 1, 28, 28],
-        sample: Array.from(input.slice(0, 16)),
-        stats: tensorStats(input),
-        invert: invertToggle.checked,
-      });
+      return new ort.Tensor('float32', floatData, [1, 3, IMAGE_SIZE, IMAGE_SIZE]);
+    }
 
-      try {
-        statusEl.textContent = 'Inférence...';
-        const tensor = new ort.Tensor('float32', input, [1, 1, 28, 28]);
-        const feeds = { input: tensor };
-        log('Feeds', feeds);
-        const outputs = await session.run(feeds);
-        const logits = outputs.logits.data;
-        log('Logits bruts', logits);
-        const probs = softmax(logits);
-        const pred = argmax(probs);
-        log('Softmax', probs, 'Prediction', pred);
-        resultEl.textContent = `Chiffre prédit : ${pred} (p=${probs[pred].toFixed(3)})`;
-        statusEl.textContent = 'Terminé.';
-      } catch (err) {
-        statusEl.textContent = 'Erreur inférence';
-        logError('Echec inférence', err);
-      }
-    });
-
-    function softmax(arr) {
-      const max = Math.max(...arr);
-      const exps = arr.map(v => Math.exp(v - max));
-      const sum = exps.reduce((a, b) => a + b, 0);
+    function softmax(logits) {
+      const max = Math.max(...logits);
+      const exps = logits.map(v => Math.exp(v - max));
+      const sum = exps.reduce((a,b) => a+b, 0);
       return exps.map(v => v / sum);
     }
-    function argmax(arr) {
-      return arr.reduce((bestIdx, v, i, a) => v > a[bestIdx] ? i : bestIdx, 0);
+
+    function topK(probs, k=3) {
+      const entries = probs.map((p,i) => ({prob: p, idx: i}));
+      entries.sort((a,b) => b.prob - a.prob);
+      return entries.slice(0,k);
     }
-    function pixelStats(data) {
-      let min = 255, max = 0, sum = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        const v = (data[i] + data[i + 1] + data[i + 2]) / 3;
-        min = Math.min(min, v);
-        max = Math.max(max, v);
-        sum += v;
-      }
-      const count = data.length / 4;
-      return { min, max, mean: sum / count };
+
+    async function runInference(file) {
+      await initSession();
+      statusEl.textContent = 'Prétraitement...';
+      const bmp = await createImageBitmap(file);
+      const input = preprocess(bmp);
+      statusEl.textContent = 'Inférence...';
+      const feeds = { [session.inputNames[0] || 'input']: input };
+      const output = await session.run(feeds);
+      const logits = Array.from(output[session.outputNames[0] || 'logits'].data);
+      const probs = softmax(logits);
+      const top = topK(probs, 3).map(({prob, idx}) => {
+        const label = classNames ? classNames[idx] : (DEFAULT_CLASSES[idx] || `Classe ${idx}`);
+        const category = CATEGORY_MAP[label] || 'véhicule';
+        return { label, prob, category };
+      });
+      statusEl.textContent = 'Terminé.';
+      return top;
     }
-    function tensorStats(arr) {
-      let min = Infinity, max = -Infinity, sum = 0;
-      for (let i = 0; i < arr.length; i++) {
-        const v = arr[i];
-        if (v < min) min = v;
-        if (v > max) max = v;
-        sum += v;
-      }
-      return { min, max, mean: sum / arr.length };
+
+    function handleFile(file) {
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      renderPreview(url);
+      resetScores();
+      runInference(file)
+        .then(renderScores)
+        .catch(err => {
+          console.error(err);
+          statusEl.textContent = 'Erreur pendant l’inférence (voir console).';
+        });
     }
+
+    browseBtn.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', e => handleFile(e.target.files?.[0]));
+
+    ['dragenter','dragover'].forEach(evt => {
+      drop.addEventListener(evt, e => { e.preventDefault(); drop.classList.add('dragover'); });
+    });
+    ['dragleave','drop'].forEach(evt => {
+      drop.addEventListener(evt, e => { e.preventDefault(); drop.classList.remove('dragover'); });
+    });
+    drop.addEventListener('drop', e => {
+      const file = e.dataTransfer.files?.[0];
+      handleFile(file);
+    });
+
+    resetScores();
   </script>
 </body>
 </html>
