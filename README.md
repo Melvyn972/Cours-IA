@@ -13,6 +13,26 @@ Interface web pour un modèle PyTorch exporté en ONNX et servi dans le navigate
 - Modèle : transfert learning AlexNet (couche finale remplacée) ou `SmallCNN` custom avec Dropout.
 - Suivi : TensorBoard (`tensorboard --logdir=runs --port 6006`), export ONNX avec métadonnées de classes.
 
+#### Résultats d'entraînement
+
+**Comparaison avec et sans transfert learning :**
+
+![Sans Transfert](Images/Sans%20Transfert.png)
+
+![Avec Tranfert](Images/Avec%20Tranfert.png)
+
+**Temps d'entraînement :**
+- Sans transfert : 98 minutes
+- Avec transfert : 12 minutes
+
+**Suivi TensorBoard :**
+
+![TensorBoard](Images/TensorBoard.png)
+
+**Matrice de confusion :**
+
+![Matrice de confusion](Images/Matrice%20de%20confusion.png)
+
 ### Déploiement GitHub Pages
 - Pousser `index.html`, `vehicle_classifier.onnx` et `Images/` sur `main` ou `gh-pages`.
 - Activer Pages dans Settings → Pages, source sur la branche choisie, dossier racine `/`.
